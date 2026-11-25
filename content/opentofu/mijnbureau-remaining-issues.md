@@ -1,8 +1,8 @@
 # MijnBureau installation — remaining issues and follow-up
 
-This document records the remaining issues and recommended follow-up after deploying MijnBureau (`demo`, `nano`-oriented overlay, current `OVERLAY_VERSION=13`) to namespace `mijnbureau` on the Talos/Kubernetes homelab cluster via ArgoCD + Helmfile CMP.
+This document records the remaining issues and recommended follow-up after deploying MijnBureau (`demo`, `nano`-oriented overlay, current `OVERLAY_VERSION=14`) to namespace `mijnbureau` on the Talos/Kubernetes homelab cluster via ArgoCD + Helmfile CMP.
 
-**Status snapshot (end of run):** core Deployments/StatefulSets and application workloads are running/ready, wildcard TLS ingresses are in place, Keycloak is reachable, the `mijnbureau` realm was bootstrapped manually, and the ArgoCD Application is **`Synced` / `Healthy`** with a clean `Succeeded` operation and no `SyncError`/`ComparisonError`. See [`installation-mijnbureau.md`](./installation-mijnbureau.md#1161-resolving-a-stuckfailed-sync-one-or-more-synchronization-tasks-completed-unsuccessfully) for the CMP fixes that stabilised it.
+**Status snapshot (end of run):** core Deployments/StatefulSets and application workloads are running/ready, wildcard TLS ingresses are in place, Keycloak is reachable, the `mijnbureau` realm was bootstrapped manually. The ArgoCD Application is pinned to upstream revision `48191d3ffe6ea74ddad06f2d105c2a7c50b6482a` (the last known-good `main` commit) with `OVERLAY_VERSION=14`. Most workloads are running; a small number of large-image pods may still be `Progressing` while registry CDN downloads recover (see resolved issue 6). See [`installation-mijnbureau.md`](./installation-mijnbureau.md#1161-resolving-a-stuckfailed-sync-one-or-more-synchronization-tasks-completed-unsuccessfully) for the CMP fixes that stabilised it.
 
 ## Resolved issues
 
@@ -13,6 +13,21 @@ This document records the remaining issues and recommended follow-up after deplo
   - Null-valued ConfigMap data (`FRONTEND_JS_URL: `) caused a permanent `OutOfSync` on `conversations`/`drive` and a `selfHeal` re-sync loop; those keys are now dropped during render.
   - An apostrophe in an awk comment broke the single-quoted CMP script; removed.
 - **Verified:** `Synced` / `Healthy`, `Succeeded`, no error conditions, 0 automatic re-syncs in 5 minutes (only tolerated `RepeatedResourceWarning`s remain). Hook image pulls can still be slow; see section 5.
+
+### 6. Upstream `main` tag bump + global registry CDN throttling — MITIGATED (revision pinned)
+- **Was:** upstream `MinBZK/mijn-bureau-infra` `main` advanced from `48191d3` to `4889cb1`, bumping many image tags (e.g. `calendars-caldav:main` → `0.2.0`, `conversations-backend:v0.0.28` → `v0.0.29`, `impress-frontend:v5.7.0` → `v6.1.0`, CNPG PostgreSQL `17.9` → `17.12`). ArgoCD auto-synced the new revision, triggering a cluster-wide re-rollout. The new large image blobs could not be pulled: Talos nodes and the management host both saw connection resets / sub-KB/s throughput from the ghcr.io and Docker Hub blob CDNs (e.g. `read tcp 10.10.50.21:...->185.199.108.154:443: connection reset by peer`), leaving ~20 pods in `ImagePullBackOff`.
+- **Mitigation applied (durable):** pinned `argocd/mijn-bureau` `spec.source.targetRevision` to the last known-good commit `48191d3ffe6ea74ddad06f2d105c2a7c50b6482a` (instead of tracking moving `main`) and bumped `OVERLAY_VERSION` to `14` to force a clean re-render. The rollback restores the previously cached image tags; most workloads recovered. A few large-image pods (e.g. Collabora, Synapse, CNPG `17.9`) depend on cached images on specific nodes and may remain `Progressing` until their blobs can be pulled. Deleting/recreating stuck pods lets kubelet retry pulls and progressively warms caches.
+- **Stale operation cleanup required:** while the failed `4889cb1` operation was running, it had to be terminated before the pinned revision could apply:
+  ```bash
+  # from argocd app-controller pod (has RBAC)
+  kubectl -n argocd exec <argocd-application-controller-pod> -- argocd login --core
+  kubectl -n argocd exec <argocd-application-controller-pod> -- argocd app terminate-op mijn-bureau
+  kubectl -n argocd patch application mijn-bureau --type=merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
+  kubectl -n argocd patch application mijn-bureau --type=merge -p '{"status":{"operationState":null}}'
+  # force-delete any leftover hook Jobs with argocd.argoproj.io/hook-finalizer, then re-apply
+  # the Application manifest (automated sync re-enabled) and hard-refresh.
+  ```
+- **Follow-up:** when registry access recovers, either deliberately bump to a newer upstream revision after pre-pulling the new tags to all Talos nodes, or supply a working registry mirror for ghcr.io/Docker Hub. Prefer pinning to a reviewed commit over tracking `main` to avoid surprise tag bumps.
 
 ## Remaining issues
 
@@ -36,7 +51,7 @@ This document records the remaining issues and recommended follow-up after deplo
 
 ## Follow-up actions
 
-1. **ArgoCD sync — DONE** (see resolved issue 1 and installation guide section 11.6.1). Application is `Synced`/`Healthy` with no failing hook tasks and no `selfHeal` loop. Keep hook Jobs untouched by workload-template patches, and keep the null-ConfigMap-key drop in the CMP render. If hook image pulls stall again, warm the images on the nodes rather than changing Job templates.
+1. **ArgoCD sync — DONE** (see resolved issues 1 and 6, and installation guide section 11.6.1). Application is pinned to `48191d3` with `OVERLAY_VERSION=14` after the upstream tag-bump incident. Keep hook Jobs untouched by workload-template patches, and keep the null-ConfigMap-key drop in the CMP render. If hook image pulls stall again, warm the images on the nodes rather than changing Job templates. Re-check `Synced`/`Healthy` once the registry CDN throughput recovers and the last large-image pods come up.
 
 2. **Make Keycloak configuration declarative again**
    - Pre-pull or otherwise make `adorsys/keycloak-config-cli` reliably available, then run the `keycloak-config-cli` Job (or allow ArgoCD to run it) and confirm it completes successfully.

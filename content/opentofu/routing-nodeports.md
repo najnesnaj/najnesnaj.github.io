@@ -48,3 +48,11 @@ sudo systemctl enable --now k8s-forgejo-proxy.service
 ```
 
 *Verification:* Controleer de status met `sudo systemctl status k8s-forgejo-proxy.service` om te zien of deze op `active (running)` staat.
+
+> **Let op:** de live units op `k8s-router` gebruiken andere poorten dan de
+> voorbeelden hierboven. De actuele mapping (Forgejo `30000`, Nextcloud `30030`,
+> nginx-demo `30002`, Argo CD `30004`, bureaublad `30012`, Euro-Office `8888` →
+> `30080`) staat in [`ansible2/router-proxy.md`](./ansible2/router-proxy.md).
+> Die units worden bij het booten ingeschakeld via `ansible2/router-proxy.yml`
+> en de `entrypoint` in `router.tf`. Zie ook
+> [Argo CD via Cloudflare Tunnel](./argocd-cloudflare-tunnel.md).

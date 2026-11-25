@@ -24,11 +24,12 @@ locals {
       ip -4 -o addr show dev "$WAN" | grep -q 'inet ' && break
       sleep 2
     done
-    if ! command -v iptables >/dev/null 2>&1 || ! command -v dnsmasq >/dev/null 2>&1; then
-      log "iptables or dnsmasq missing, installing"
+    # socat is required by the k8s-*-proxy.service units staged below.
+    if ! command -v iptables >/dev/null 2>&1 || ! command -v dnsmasq >/dev/null 2>&1 || ! command -v socat >/dev/null 2>&1; then
+      log "iptables, dnsmasq or socat missing, installing"
       for i in $(seq 1 30); do
         DEBIAN_FRONTEND=noninteractive apt-get update >> "$LOG" 2>&1 && \
-        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends iptables dnsmasq >> "$LOG" 2>&1 && break
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends iptables dnsmasq socat >> "$LOG" 2>&1 && break
         sleep 10
       done
     fi
@@ -113,12 +114,30 @@ locals {
     WantedBy=multi-user.target
   EOT
 
+  # NodePort proxies for the Cloudflare tunnels. The unit files live in
+  # ansible2/files/systemd/ and are the single source of truth for both Ansible
+  # and this bootstrap (keep them in sync with ansible2/router-proxy.yml).
+  router_proxy_services = [
+    "k8s-forgejo-proxy",
+    "k8s-nextcloud-proxy",
+    "k8s-euro-office-proxy",
+    "k8s-nginx-demo-proxy",
+    "k8s-argocd-proxy",
+    "k8s-bureaublad-proxy"
+  ]
+
+  router_proxy_setup = join(" && ", [
+    for name in local.router_proxy_services :
+    "printf %s ${base64encode(file("${path.module}/ansible2/files/systemd/${name}.service"))} | base64 -d > /etc/systemd/system/${name}.service && ln -sf /etc/systemd/system/${name}.service /etc/systemd/system/multi-user.target.wants/${name}.service"
+  ])
+
   router_entrypoint = format(
-    "/bin/sh -c 'mkdir -p /etc/systemd/system/multi-user.target.wants && printf %%s %s | base64 -d > /usr/local/sbin/k8s-router-net.sh && chmod +x /usr/local/sbin/k8s-router-net.sh && printf %%s %s | base64 -d > /etc/systemd/system/k8s-router-net.service && printf %%s %s | base64 -d > /etc/systemd/system/k8s-router.service && printf %%s %s | base64 -d > /usr/local/sbin/k8s-router-nat.sh && chmod +x /usr/local/sbin/k8s-router-nat.sh && echo net.ipv4.ip_forward=1 > /etc/sysctl.d/99-k8s-router.conf && ln -sf /etc/systemd/system/k8s-router-net.service /etc/systemd/system/multi-user.target.wants/k8s-router-net.service && ln -sf /etc/systemd/system/k8s-router.service /etc/systemd/system/multi-user.target.wants/k8s-router.service; exec /sbin/init'",
+    "/bin/sh -c 'mkdir -p /etc/systemd/system/multi-user.target.wants && printf %%s %s | base64 -d > /usr/local/sbin/k8s-router-net.sh && chmod +x /usr/local/sbin/k8s-router-net.sh && printf %%s %s | base64 -d > /etc/systemd/system/k8s-router-net.service && printf %%s %s | base64 -d > /etc/systemd/system/k8s-router.service && printf %%s %s | base64 -d > /usr/local/sbin/k8s-router-nat.sh && chmod +x /usr/local/sbin/k8s-router-nat.sh && echo net.ipv4.ip_forward=1 > /etc/sysctl.d/99-k8s-router.conf && ln -sf /etc/systemd/system/k8s-router-net.service /etc/systemd/system/multi-user.target.wants/k8s-router-net.service && ln -sf /etc/systemd/system/k8s-router.service /etc/systemd/system/multi-user.target.wants/k8s-router.service && %s; exec /sbin/init'",
     base64encode(local.router_net_script),
     base64encode(local.router_net_unit),
     base64encode(local.router_unit),
-    base64encode(local.router_nat_script)
+    base64encode(local.router_nat_script),
+    local.router_proxy_setup
   )
 }
 

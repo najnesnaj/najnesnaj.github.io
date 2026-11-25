@@ -34,6 +34,10 @@ ansible/
 │       └── nginx-demo/
 │           └── app.yaml
 ├── files/traefik-values.yaml # Helm-waarden voor Traefik
+├── files/systemd/            # k8s-*-proxy.service units voor k8s-router (CT 106)
+│   └── k8s-{forgejo,nextcloud,euro-office,nginx-demo,argocd,bureaublad}-proxy.service
+├── router-proxy.yml          # playbook: socat-proxy's op k8s-router inschakelen
+├── router-proxy.md           # poortmapping, verificatie en recreate
 ├── tasks/
 │   └── forgejo_file.yml     # zet één bestand idempotent in Forgejo
 └── roles/
@@ -203,6 +207,22 @@ The bridge is L4 only; Traefik still performs all host-based routing. Add one
 Ingress already exists. A second run is idempotent (only the Helm task reports
 `changed`). See `traefik.md` for the full design, `/etc/hosts` instructions for
 Linux/macOS/Windows, TLS options and troubleshooting.
+
+## Boot-time proxies on k8s-router (CT 106)
+
+`router-proxy.yml` configures the `socat` listeners that forward the Cloudflare
+tunnel targets on `192.168.0.250` to Talos NodePorts on `10.10.50.10`:
+
+```sh
+ansible-playbook router-proxy.yml
+```
+
+It installs `socat`, copies the six units from `files/systemd/`, enables them
+in `multi-user.target.wants` and starts them. `router.tf` stages the same files
+into the container entrypoint, so the proxies are also present after a recreate
+of CT 106. `hosts.yml` targets `192.168.0.250`; authorize the control-node key
+for `root` once (`ssh-copy-id root@192.168.0.250`) — see
+[`router-proxy.md`](./router-proxy.md) for the port map and verification.
 
 ## Logging in from another server
 

@@ -82,6 +82,28 @@ Writes and enables the two scripts and units:
 - `/usr/local/sbin/k8s-router-nat.sh` + `k8s-router.service`
 - `/etc/sysctl.d/99-k8s-router.conf`
 
+### 5. Boot-time socat proxies
+
+The Cloudflare tunnel targets on the router are local `socat` listeners that
+forward to Talos NodePorts. The unit files live in
+[`ansible2/files/systemd/`](./ansible2/files/systemd/) and are staged by the
+entrypoint into `/etc/systemd/system/` **and** symlinked into
+`multi-user.target.wants`, so they start at every boot (also after a recreate):
+
+| Unit | Listen | Forward to |
+| --- | --- | --- |
+| `k8s-forgejo-proxy.service` | 30000 | `10.10.50.10:30000` |
+| `k8s-nextcloud-proxy.service` | 30030 | `10.10.50.10:30030` |
+| `k8s-euro-office-proxy.service` | 8888 | `10.10.50.10:30080` |
+| `k8s-nginx-demo-proxy.service` | 30002 | `10.10.50.10:30002` |
+| `k8s-argocd-proxy.service` | 30004 | `10.10.50.10:30004` |
+| `k8s-bureaublad-proxy.service` | 30012 | `10.10.50.10:30012` |
+
+All proxy units are ordered `After=k8s-router.service`, and `router_nat_script`
+now installs `socat` alongside `iptables` and `dnsmasq`.
+[`ansible2/router-proxy.yml`](./ansible2/router-proxy.yml) manages the same
+units on a running container; see [`ansible2/router-proxy.md`](./ansible2/router-proxy.md).
+
 ## Verification (live)
 
 Router 106, `GET /nodes/proxmox/lxc/106/interfaces`:

@@ -1,0 +1,12 @@
+# Beheerd door Ansible (router-proxy.yml) en router.tf; niet handmatig aanpassen.
+[Unit]
+Description=Forward Euro-Office to Traefik NodePort
+Wants=network-online.target k8s-router.service
+After=network-online.target k8s-router.service
+
+[Service]
+ExecStart=/usr/bin/socat TCP-LISTEN:8888,fork,reuseaddr TCP:10.10.50.10:30080
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

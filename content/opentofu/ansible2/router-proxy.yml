@@ -1,0 +1,104 @@
+---
+# Configure the boot-time socat proxies on k8s-router (Proxmox LXC 106).
+#
+#   ansible-playbook router-proxy.yml
+#
+# The unit files in files/systemd/ are the single source of truth: this playbook
+# copies them to the container, enables them in multi-user.target.wants and
+# starts them. router.tf stages the very same files into the LXC entrypoint, so
+# a recreate of CT 106 also comes up with all proxies enabled.
+#
+# Prerequisite: the control node's public key must be authorized for root on
+# k8s-router (the LXC template does not seed it like management.tf does for CT
+# 105). Use `ssh-copy-id root@192.168.0.250` once, or pass `-e ansible_user=...`.
+- name: Configure boot-time NodePort proxies on k8s-router
+  hosts: k8s_router
+  become: true
+  gather_facts: true
+
+  vars:
+    # name -> port the proxy listens on (WAN side, for the Cloudflare tunnels)
+    router_proxy_services:
+      k8s-forgejo-proxy: 30000
+      k8s-nextcloud-proxy: 30030
+      k8s-euro-office-proxy: 8888
+      k8s-nginx-demo-proxy: 30002
+      k8s-argocd-proxy: 30004
+      k8s-bureaublad-proxy: 30012
+    router_core_services:
+      - k8s-router-net.service
+      - k8s-router.service
+
+  tasks:
+    - name: Install socat for the proxy units
+      ansible.builtin.apt:
+        name: socat
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Deploy the proxy unit files
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/files/systemd/{{ item.key }}.service"
+        dest: "/etc/systemd/system/{{ item.key }}.service"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ router_proxy_services | dict2items }}"
+      register: router_proxy_units
+
+    - name: Reload systemd after unit changes
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: router_proxy_units is changed
+
+    - name: Enable and start the proxy services
+      ansible.builtin.systemd_service:
+        name: "{{ item.key }}.service"
+        enabled: true
+        state: started
+      loop: "{{ router_proxy_services | dict2items }}"
+
+    - name: Restart proxy services whose unit file changed
+      ansible.builtin.systemd_service:
+        name: "{{ item.item.key }}.service"
+        state: restarted
+      loop: "{{ router_proxy_units.results }}"
+      when: item.changed
+
+    - name: Ensure the router bootstrap units are enabled too
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        enabled: true
+      loop: "{{ router_core_services }}"
+
+    - name: Read the effective state of each proxy service
+      ansible.builtin.command: "systemctl is-active {{ item.key }}.service"
+      loop: "{{ router_proxy_services | dict2items }}"
+      register: router_proxy_active
+      changed_when: false
+      failed_when: false
+
+    - name: Assert all proxy services are active
+      ansible.builtin.assert:
+        that:
+          - (router_proxy_active.results | map(attribute='stdout') | unique | list) == ['active']
+        success_msg: "All {{ router_proxy_services | length }} proxy services are active"
+        fail_msg: >-
+          Not all proxy services are active:
+          {{ router_proxy_active.results | map(attribute='stdout') | join(', ') }}
+
+    - name: Verify each proxy listens on its LAN port
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item.value }}"
+        state: started
+        timeout: 10
+      loop: "{{ router_proxy_services | dict2items }}"
+
+    - name: Report the boot-time units
+      ansible.builtin.debug:
+        msg:
+          - "Proxy units: {{ router_proxy_services.keys() | join(', ') }}"
+          - "Router units: {{ router_core_services | join(', ') }}"
+          - "Enabled via /etc/systemd/system/multi-user.target.wants/"
