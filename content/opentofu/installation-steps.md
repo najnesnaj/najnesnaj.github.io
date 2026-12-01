@@ -1277,3 +1277,48 @@ write, off-site copy, TLS or alert receiver yet.
 * Deleting the `euro-office` Application with its finalizer enabled will delete
   the chart-managed resources, including the NFS PVCs. Remove the finalizer
   first if you want to keep the data.
+
+---
+
+## 16. Recovering a Degraded Nextcloud Application (2026-12-01)
+
+The `nextcloud` Application was `Synced` but **Degraded**: the Deployment had
+`0/1` available replicas, the pod restarted repeatedly and the readiness probe
+failed with `GET /status.php` → **503**. Inside the pod, `php occ status`
+reported `installed: false`.
+
+Cause: `config.php` was missing/empty. The Nextcloud image normally writes it
+during the first install and keeps it on the PVC. Without it Nextcloud ignores
+the (still populated) PostgreSQL database, serves 503 for `status.php`, and the
+probes restart the pod. The `.ncdata` marker in the data directory was missing
+as well.
+
+The fix was made in the GitOps source, not with an imperative `kubectl exec`,
+so Argo CD's `selfHeal` cannot undo it. In
+`charts/nextcloud/values-k8s.yaml` (Forgejo commit `bfe9a34`):
+
+* `nextcloud.configs.config.php` now supplies `config.php` from the chart's
+  ConfigMap. It sets `installed: true` and the PostgreSQL connection details,
+  but reads `POSTGRES_DB`, `POSTGRES_HOST`, `POSTGRES_USER` and
+  `POSTGRES_PASSWORD` with `getenv()`, so no password is stored in Git.
+  `config_is_read_only: true` is set because the ConfigMap is mounted read-only.
+* `nextcloud.hooks.before-starting` recreates `/var/www/html/data/.ncdata` on
+  every start if it is absent.
+
+After the push, refresh the Application and let Argo CD sync:
+
+```bash
+kubectl -n argocd annotate application nextcloud \
+  argocd.argoproj.io/refresh=hard --overwrite
+```
+
+With the chart's `Recreate` strategy the rollout stopped after scaling the old
+ReplicaSet to zero; one nudge completed it:
+
+```bash
+kubectl -n nextcloud rollout restart deploy/nextcloud
+```
+
+Verified: `nextcloud` is `Synced`/`Healthy`, the pod is `1/1 Running`,
+`status.php` returns 200, `php occ status` reports `installed: true`, and a
+manual pod deletion produced a new healthy pod (the fix survives restarts).

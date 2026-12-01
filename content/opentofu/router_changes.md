@@ -98,6 +98,7 @@ entrypoint into `/etc/systemd/system/` **and** symlinked into
 | `k8s-nginx-demo-proxy.service` | 30002 | `10.10.50.10:30002` |
 | `k8s-argocd-proxy.service` | 30004 | `10.10.50.10:30004` |
 | `k8s-bureaublad-proxy.service` | 30012 | `10.10.50.10:30012` |
+| `k8s-keycloak-proxy.service` | 30013 | `10.10.50.10:30013` |
 
 All proxy units are ordered `After=k8s-router.service`, and `router_nat_script`
 now installs `socat` alongside `iptables` and `dnsmasq`.

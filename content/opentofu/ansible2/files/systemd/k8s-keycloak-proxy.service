@@ -1,0 +1,12 @@
+# Beheerd door Ansible (router-proxy.yml) en router.tf; niet handmatig aanpassen.
+[Unit]
+Description=Forward Keycloak NodePort to K8s Cluster Node
+Wants=network-online.target k8s-router.service
+After=network-online.target k8s-router.service
+
+[Service]
+ExecStart=/usr/bin/socat TCP-LISTEN:30013,fork,reuseaddr TCP:10.10.50.10:30013
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

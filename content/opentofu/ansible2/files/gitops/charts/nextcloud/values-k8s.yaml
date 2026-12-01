@@ -48,6 +48,31 @@ nextcloud:
   # NEXTCLOUD_TRUSTED_DOMAINS is only applied on first install. A later-loaded
   # config file keeps these hosts trusted after every pod recreation.
   configs:
+    # The Docker image normally creates config.php on first install and leaves
+    # it on the PVC. If that file is missing (empty/lost PVC), Nextcloud says
+    # "not installed", /status.php returns 503 and the readiness/liveness probes
+    # keep restarting the pod -> the Argo CD Application becomes Degraded.
+    # Keep config.php in the chart's ConfigMap so it is always present. DB
+    # credentials are read from the Secret-backed environment variables; no
+    # password is stored in Git.
+    config.php: |-
+      <?php
+      $CONFIG = array (
+        'instanceid' => '2463221f2b',
+        'passwordsalt' => 'UVQB-9zNm_3nAALEvqOAuCr-UFVyHTWivuQru8_ORKc',
+        'secret' => 'eVknYabgVTbXAWWNM2JYl7vOxIiZ5xfj-hUoIKfIKf3dV0qJJjxe7U77Gm7GhdSP',
+        'datadirectory' => '/var/www/html/data',
+        'dbtype' => 'pgsql',
+        'version' => '32.0.0.13',
+        'dbname' => getenv('POSTGRES_DB'),
+        'dbhost' => getenv('POSTGRES_HOST'),
+        'dbport' => '',
+        'dbtableprefix' => 'oc_',
+        'dbuser' => getenv('POSTGRES_USER'),
+        'dbpassword' => getenv('POSTGRES_PASSWORD'),
+        'installed' => true,
+        'config_is_read_only' => true,
+      );
     zz-trusted-domains.config.php: |-
       <?php
       $CONFIG = array (
@@ -74,6 +99,15 @@ nextcloud:
         'overwriteprotocol' => 'https',
         'overwrite.cli.url' => 'https://nextcloud.gridzig.com',
       );
+  # Nextcloud requires the .ncdata marker in its data directory. It is created
+  # by the image on first install; recreate it on every start so an empty or
+  # replaced PVC does not leave status.php returning 503.
+  hooks:
+    before-starting: |
+      #!/bin/sh
+      if [ ! -f /var/www/html/data/.ncdata ]; then
+        printf '# Nextcloud data directory\n' > /var/www/html/data/.ncdata
+      fi
   existingSecret:
     enabled: true
     secretName: nextcloud-admin

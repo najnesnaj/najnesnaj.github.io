@@ -217,7 +217,7 @@ tunnel targets on `192.168.0.250` to Talos NodePorts on `10.10.50.10`:
 ansible-playbook router-proxy.yml
 ```
 
-It installs `socat`, copies the six units from `files/systemd/`, enables them
+It installs `socat`, copies the seven units from `files/systemd/`, enables them
 in `multi-user.target.wants` and starts them. `router.tf` stages the same files
 into the container entrypoint, so the proxies are also present after a recreate
 of CT 106. `hosts.yml` targets `192.168.0.250`; authorize the control-node key

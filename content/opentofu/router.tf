@@ -123,7 +123,8 @@ locals {
     "k8s-euro-office-proxy",
     "k8s-nginx-demo-proxy",
     "k8s-argocd-proxy",
-    "k8s-bureaublad-proxy"
+    "k8s-bureaublad-proxy",
+    "k8s-keycloak-proxy"
   ]
 
   router_proxy_setup = join(" && ", [

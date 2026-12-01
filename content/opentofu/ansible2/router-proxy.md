@@ -5,7 +5,7 @@ The Cloudflare tunnels terminate on the router's WAN address
 `PREROUTING` chain, each tunnel target is served by a local `socat` listener
 which forwards to a Talos NodePort on `10.10.50.10`.
 
-The six units are managed in two places from one set of files:
+The seven units are managed in two places from one set of files:
 
 | Source of truth | Purpose |
 | --- | --- |
@@ -23,6 +23,7 @@ The six units are managed in two places from one set of files:
 | `k8s-nginx-demo-proxy.service` | `30002/tcp` | `10.10.50.10:30002` | nginx-demo NodePort |
 | `k8s-argocd-proxy.service` | `30004/tcp` | `10.10.50.10:30004` | Argo CD NodePort |
 | `k8s-bureaublad-proxy.service` | `30012/tcp` | `10.10.50.10:30012` | bureaublad NodePort |
+| `k8s-keycloak-proxy.service` | `30013/tcp` | `10.10.50.10:30013` | Keycloak NodePort (`id.kubernetes.local`) |
 
 All units have `WantedBy=multi-user.target` and are ordered
 `After=network-online.target k8s-router.service`, so they start only once the
@@ -71,8 +72,8 @@ ssh root@192.168.0.250 \
   'systemctl list-unit-files "k8s-*proxy.service"; systemctl is-active k8s-*proxy.service; ss -ltnp | grep socat'
 ```
 
-Expected: all six units `enabled` and `active (running)`, with listeners on
-`30000`, `30030`, `8888`, `30002`, `30004` and `30012`.
+Expected: all seven units `enabled` and `active (running)`, with listeners on
+`30000`, `30030`, `8888`, `30002`, `30004`, `30012` and `30013`.
 
 Origin check (replace the port as needed):
 

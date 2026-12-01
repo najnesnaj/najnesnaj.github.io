@@ -25,6 +25,7 @@
       k8s-nginx-demo-proxy: 30002
       k8s-argocd-proxy: 30004
       k8s-bureaublad-proxy: 30012
+      k8s-keycloak-proxy: 30013
     router_core_services:
       - k8s-router-net.service
       - k8s-router.service
